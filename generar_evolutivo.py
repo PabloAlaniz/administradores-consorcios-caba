@@ -35,7 +35,6 @@ DIMENSIONES = {
     'tipo_persona': ('tipo_persona', 'cantidad'),
     'onerosidad': ('oneroso', 'cantidad'),
     'sanciones': ('tiene_sanciones', 'cantidad'),
-    'genero_estimado': ('genero_estimado', 'cantidad'),
     'distribucion_consorcios': ('cantidad_consorcios', 'administradores'),
     'comuna_administrador': ('comuna', 'cantidad'),
     'cp_administrador': ('codigo_postal', 'cantidad'),
@@ -222,19 +221,24 @@ def flujos_entre(panel_ant, panel_act):
     comunes = list(ant & act)
     a, b = panel_ant.loc[comunes], panel_act.loc[comunes]
 
-    era_activa = a['estado'].str.upper() == 'ACTIVA'
-    es_activa = b['estado'].str.upper() == 'ACTIVA'
-    delta_consorcios = b['cantidad_consorcios'] - a['cantidad_consorcios']
+    # El panel publicado está generalizado (ver generar_agregados.generalizar_panel):
+    # puede tener atributos suprimidos (vacíos) y los consorcios topeados en "3 o
+    # más". Una transición solo se cuenta cuando ambos cortes tienen el dato.
+    era_activa = a['estado'].str.upper().eq('ACTIVA')
+    es_activa = b['estado'].str.upper().eq('ACTIVA')
+    con_estado = a['estado'].notna() & b['estado'].notna()
+    delta_consorcios = (pd.to_numeric(b['cantidad_consorcios'], errors='coerce')
+                        - pd.to_numeric(a['cantidad_consorcios'], errors='coerce'))
 
     return {
         'altas': len(act - ant),
         'bajas': len(ant - act),
-        'activaciones': int((~era_activa & es_activa).sum()),
-        'desactivaciones': int((era_activa & ~es_activa).sum()),
-        'sancionados_nuevos': int(((a['tiene_sanciones'] != 'Sí') & (b['tiene_sanciones'] == 'Sí')).sum()),
+        'activaciones': int((con_estado & ~era_activa & es_activa).sum()),
+        'desactivaciones': int((con_estado & era_activa & ~es_activa).sum()),
+        'sancionados_nuevos': int((a['tiene_sanciones'].eq('No') & b['tiene_sanciones'].eq('Sí')).sum()),
         'ganaron_consorcios': int((delta_consorcios > 0).sum()),
         'perdieron_consorcios': int((delta_consorcios < 0).sum()),
-        'consorcios_netos': int(delta_consorcios.sum()),
+        'consorcios_netos': int(delta_consorcios.sum(skipna=True)),
     }
 
 

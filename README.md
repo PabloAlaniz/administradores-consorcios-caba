@@ -53,8 +53,7 @@ actual ya no incluye a quienes salieron del padrón.
 ![Estado de la matrícula](docs/img/estado_matricula.png)
 
 El **72% de las matrículas están "sin actualizar"** y ~68% no administra ningún consorcio. Además:
-~84% cobra honorarios, solo el **1,3% registra sanciones**, y la actividad está **equilibrada por
-género con leve mayoría femenina** (estimado por prefijo de CUIT; en 2024 la mayoría era masculina).
+~84% cobra honorarios y solo el **1,3% registra sanciones**.
 
 > 🔒 **Privacidad:** el análisis usa exclusivamente datos **agregados y anonimizados**
 > (`data/agregados/`). El dataset crudo contiene datos personales (nombre, CUIT, domicilio) y **no se
@@ -131,8 +130,10 @@ python generar_graficos_evolutivo.py             # gráficos de tendencia en doc
   del administrador. La comuna todavía tiene poca cobertura en el padrón oficial; el CP cubre ~94%,
   y el evolutivo permite ver cómo mejora esa cobertura con el tiempo.
 - `matriculas.csv`: un **panel seudonimizado** (HMAC de la matrícula con clave secreta + estado +
-  cantidad de consorcios + sanciones + año de alta — todos atributos ya públicos en el buscador
-  oficial; nunca nombre, CUIT ni domicilio). Es lo que permite calcular flujos reales entre meses.
+  cantidad de consorcios + sanciones; nunca nombre, CUIT ni domicilio). Antes de publicarse se
+  **generaliza**: los consorcios se topean en "3 o más" y, si una combinación de atributos la
+  comparten menos de 5 matrículas, esos atributos se suprimen. Así ninguna fila se puede asociar a
+  una persona cruzándola con el buscador. Es lo que permite calcular flujos reales entre meses.
 - Calendario de renovaciones (`actualizaciones_por_mes.csv` y la última renovación registrada en
   `metadata.json`), sanciones por número de disposición (`disposiciones_por_anio.csv`,
   `disposiciones_por_administrador.csv`) y administradores por barrio.
@@ -244,6 +245,7 @@ administradores-consorcios-caba/
 ├── datos_abiertos.py            # Descarga y reconcilia el CSV oficial de BA Data
 ├── validar_snapshot.py          # Control de calidad del snapshot antes de commitear
 ├── migrar_panel_hmac.py         # Migración única de los paneles al seudónimo con HMAC
+├── generalizar_paneles_publicados.py # Migración única: generaliza los paneles ya publicados
 ├── notebooks/
 │   └── analisis_administradores.ipynb
 ├── data/

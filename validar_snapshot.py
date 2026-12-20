@@ -13,6 +13,9 @@ import json
 import os
 import sys
 
+import pandas as pd
+
+from generar_agregados import K_MINIMO, tamanio_minimo_de_clase
 from generar_evolutivo import SNAPSHOTS_DIR, listar_snapshots
 
 ARCHIVOS_REQUERIDOS = [
@@ -40,6 +43,14 @@ def validar(snapshot, snapshots_dir=SNAPSHOTS_DIR, variacion_maxima=VARIACION_MA
     total = actual.get('total_administradores') or 0
     if total == 0:
         problemas.append('el snapshot no tiene administradores')
+
+    panel = pd.read_csv(os.path.join(directorio, 'matriculas.csv'), dtype={'matricula_hash': str})
+    if 'anio_alta' in panel.columns:
+        problemas.append('el panel de matrículas publica el año de alta')
+    k = tamanio_minimo_de_clase(panel)
+    if k is not None and k < K_MINIMO:
+        problemas.append(f'el panel tiene combinaciones de atributos compartidas por solo {k} '
+                         f'matrícula(s) (mínimo {K_MINIMO})')
 
     anteriores = [s for s in listar_snapshots(snapshots_dir) if s < snapshot]
     if anteriores and total:

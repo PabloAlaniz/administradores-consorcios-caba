@@ -31,7 +31,7 @@ ESPERA_BASE = 5  # segundos; se duplica en cada reintento
 # Columnas que el pipeline necesita. Si el endpoint deja de mandarlas,
 # el scrape falla en vez de producir un snapshot roto.
 COLUMNAS_REQUERIDAS = {
-    'MATRICULAID', 'CUIT', 'ONEROSO', 'ESTADOMATRICULADESC', 'FECHAALTA',
+    'MATRICULAID', 'ONEROSO', 'ESTADOMATRICULADESC', 'FECHAALTA',
     'FECHAACTUALIZACION', 'TIENESANCIONES', 'CANTIDADCONSORCIOS',
     'TIPOPERSONADESC', 'CPADMINISTRADOR', 'COMUNAUSIGADMINISTRADOR',
     'DISPOSICION',

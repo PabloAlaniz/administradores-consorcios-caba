@@ -15,7 +15,7 @@
 ## Flujos del mes (vs 2026-10)
 
 - Altas al padrón: **0** · Bajas: **11**
-- Matrículas que se activaron: **0** · que dejaron de estar activas: **132**
+- Matrículas que se activaron: **0** · que dejaron de estar activas: **131**
 - Sancionados nuevos: **0**
 - Administradores que ganaron consorcios: **0** · que perdieron: **0** (neto: +0)
 

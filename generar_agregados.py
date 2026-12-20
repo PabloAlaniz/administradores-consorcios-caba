@@ -43,6 +43,10 @@ PII_COLS = [
 # de GitHub; sin ella no se puede generar un snapshot (ver panel_matriculas).
 ENV_CLAVE_PANEL = 'PANEL_HMAC_KEY'
 
+# Generalización del panel antes de publicarlo (ver `generalizar_panel`).
+K_MINIMO = 5           # tamaño mínimo de cada combinación de atributos publicada
+TOPE_CONSORCIOS = 3    # 3 = "3 o más" en el panel
+
 OUTPUT_DIR = os.path.join('data', 'agregados')
 SNAPSHOTS_DIR = os.path.join('data', 'snapshots')
 
@@ -122,20 +126,6 @@ def altas_por_anio(df):
     out = anios.value_counts().sort_index().rename_axis('anio').reset_index(name='altas')
     out['anio'] = out['anio'].astype('Int64')
     return out.dropna(subset=['anio'])
-
-
-def genero_estimado(df):
-    """Estima género agregando por prefijo de CUIT (solo personas humanas).
-
-    Convención AFIP: 20/23/24 -> masculino, 27 -> femenino, 30/33/34 -> jurídica.
-    Es una *estimación* a nivel agregado; no se expone ningún CUIT individual.
-    """
-    humanas = df[df['TIPOPERSONADESC'] == 'HUMANA']
-    prefijo = humanas['CUIT'].astype(str).str.replace(r'\D', '', regex=True).str[:2]
-    mapa = {'20': 'Masculino', '23': 'Masculino', '24': 'Masculino', '27': 'Femenino'}
-    genero = prefijo.map(mapa).fillna('Indeterminado')
-    out = genero.value_counts().rename_axis('genero_estimado').reset_index(name='cantidad')
-    return out
 
 
 def comuna_administrador(df):
@@ -238,19 +228,66 @@ def clave_panel():
 def panel_matriculas(df, clave):
     """Panel seudonimizado, una fila por matrícula, para calcular flujos entre cortes.
 
-    La matrícula se publica como HMAC (ver `hash_matricula`). Solo se exponen
-    atributos que ya son públicos en el buscador oficial (estado, cantidad de
-    consorcios, sanciones, año de alta) — nunca nombre, CUIT ni domicilio. El
-    seudónimo es estable entre snapshots, que es lo que permite calcular
-    altas, bajas y transiciones de estado.
+    La matrícula se publica como HMAC (ver `hash_matricula`) y los atributos
+    pasan por `generalizar_panel` antes de salir. Nunca incluye nombre, CUIT
+    ni domicilio. El seudónimo es estable entre snapshots, que es lo que
+    permite calcular altas, bajas y transiciones de estado.
     """
-    return pd.DataFrame({
+    panel = pd.DataFrame({
         'matricula_hash': df['MATRICULAID'].map(lambda m: hash_matricula(m, clave)),
         'estado': df['ESTADOMATRICULADESC'].astype(str).str.strip(),
         'cantidad_consorcios': df['CANTIDADCONSORCIOS'].astype(int),
         'tiene_sanciones': _normalizar_si_no(df['TIENESANCIONES']),
-        'anio_alta': pd.to_datetime(df['FECHAALTA'], errors='coerce').dt.year.astype('Int64'),
     }).reset_index(drop=True)
+    return generalizar_panel(panel)
+
+
+CUASI_IDENTIFICADORES = ['estado', 'cantidad_consorcios', 'tiene_sanciones']
+
+
+def _clases_chicas(panel, columnas, k):
+    tam = panel.groupby(columnas, dropna=False)['matricula_hash'].transform('size')
+    return tam < k
+
+
+def generalizar_panel(panel, k=None, tope=None):
+    """Generaliza el panel para que ninguna fila sea única (k-anonimato).
+
+    El HMAC oculta el número de matrícula, pero el buscador oficial es
+    público: una combinación rara de atributos (por ejemplo, la única
+    matrícula activa con 6 consorcios y una sanción) permitiría saber a qué
+    persona corresponde una fila. Para evitarlo:
+
+    1. Se descarta el año de alta (el pipeline no lo usa).
+    2. La cantidad de consorcios se topea en `tope` ("3 o más").
+    3. En las filas cuya combinación de atributos la comparten menos de `k`
+       matrículas, se suprimen consorcios y sanciones; si aun así quedan
+       menos de `k`, también el estado.
+
+    La fila se conserva (sin esos datos) para que las altas y bajas sigan
+    contándose bien.
+    """
+    k = K_MINIMO if k is None else k
+    tope = TOPE_CONSORCIOS if tope is None else tope
+    out = panel.drop(columns=['anio_alta'], errors='ignore').copy()
+    out['cantidad_consorcios'] = out['cantidad_consorcios'].astype('Int64').clip(upper=tope)
+    out['tiene_sanciones'] = out['tiene_sanciones'].astype(object)
+    out['estado'] = out['estado'].astype(object)
+
+    chicas = _clases_chicas(out, CUASI_IDENTIFICADORES, k)
+    out.loc[chicas, 'cantidad_consorcios'] = pd.NA
+    out.loc[chicas, 'tiene_sanciones'] = None
+    chicas = _clases_chicas(out, CUASI_IDENTIFICADORES, k)
+    out.loc[chicas, 'estado'] = None
+    return out
+
+
+def tamanio_minimo_de_clase(panel, columnas=CUASI_IDENTIFICADORES):
+    """Tamaño de la combinación de atributos más chica entre las filas con algún dato."""
+    con_dato = panel.dropna(subset=columnas, how='all')
+    if con_dato.empty:
+        return None
+    return int(con_dato.groupby(columnas, dropna=False).size().min())
 
 
 def _verificar_sin_pii(path):
@@ -271,7 +308,6 @@ def generar_agregados(df):
         'distribucion_consorcios': distribucion_consorcios(df),
         'concentracion': concentracion(df),
         'altas_por_anio': altas_por_anio(df),
-        'genero_estimado': genero_estimado(df),
         # Geográficos: pueden faltar en CSVs crudos viejos sin esas columnas.
         'comuna_administrador': comuna_administrador(df),
         'cp_administrador': cp_administrador(df),
