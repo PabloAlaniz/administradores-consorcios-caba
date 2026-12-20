@@ -227,10 +227,69 @@ julio y octubre, con 0 reactivaciones). Cada reporte mensual incluye ahora una s
 La captura mensual está automatizada con **GitHub Actions**
 ([`.github/workflows/snapshot-mensual.yml`](.github/workflows/snapshot-mensual.yml)): el día 1 de
 cada mes scrapea el padrón, genera el snapshot, lo **valida contra el corte anterior**
-(`validar_snapshot.py`: si faltan archivos o el total varía más de ±15%, no commitea y abre un
-issue) y commitea solo los agregados sin PII (el CSV crudo vive únicamente en el runner efímero y
-se descarta). Si el día 1 falla, el día 2 reintenta. También se puede disparar a mano desde la
-pestaña *Actions* (`workflow_dispatch`).
+(`validar_snapshot.py`: si faltan archivos, si el total varía más de ±15% o si el panel tiene
+combinaciones de menos de 5 matrículas, no commitea y abre un issue) y commitea solo los agregados
+sin PII (el CSV crudo vive únicamente en el runner efímero y se descarta). Si el endpoint agrega o
+quita columnas, el snapshot se publica igual y se abre un issue para revisarlo. Si el día 1 falla,
+el día 2 reintenta. También se puede disparar a mano desde la pestaña *Actions* (`workflow_dispatch`).
+
+---
+
+## ⚖️ Marco normativo: art. 7 de la Ley 941
+
+La [Ley 941](https://conso.com.ar/ley-941) crea el Registro Público de Administradores de Consorcios
+de Propiedad Horizontal de la Ciudad. Su art. 7 establece que el registro es de consulta pública y
+gratuita en la web del GCBA.
+
+En **diciembre de 2026** la Legislatura aprobó una reforma de ese artículo (expediente
+**2266-D-2026**), según
+[la cobertura de prensa](https://www.puraciudad.com.ar/administradores-de-consorcios-el-gcba-publicara-sus-matriculas-antecedentes-y-sanciones/).
+La reforma enumera los datos que se deben publicar de cada administrador, de forma permanente,
+gratuita, actualizada y, en lo posible, en formatos abiertos. Al momento de escribir esto no
+verificamos su promulgación ni el texto publicado en el Boletín Oficial; la autoridad de aplicación
+define los plazos y modalidades.
+
+Este repo registra, corte a corte, si el buscador ofrece un campo para cada uno de esos datos
+([`cumplimiento_art7.py`](cumplimiento_art7.py) → `data/evolutivo/cumplimiento_art7.csv` y una
+sección en cada reporte mensual). El punto de partida, según las columnas que usa hoy el pipeline:
+
+| Dato que enumera la reforma | Buscador (dic. 2026) |
+|---|---|
+| Nombre o razón social | Sí |
+| Matrícula y estado | Sí (estados observados: "Activa" y "Sin actualizar") |
+| Fechas de inscripción y de renovación | Sí |
+| Antecedentes formativos y capacitaciones | No |
+| Presentación de la declaración jurada anual | No como campo propio |
+| Sanciones firmes de los últimos 2 años, con tipo y fecha | Parcial: indicador sí/no y número de disposición |
+
+A eso se suman dos indicadores que el repo ya mide: la **cobertura** del buscador frente al registro
+publicado en BA Data y la **fecha de la última renovación procesada**.
+
+El seguimiento mide si existe cada campo, no si el dato es completo o está al día, y no evalúa el
+cumplimiento de la norma: describe lo que el buscador muestra.
+
+**Que la ley haga públicos estos datos no cambia lo que publica este repo.** La fuente oficial para
+consultar a un administrador es el buscador del GCBA; este repo solo publica estadísticas agregadas.
+No republica nombres ni datos individuales: una copia versionada en git no se puede corregir ni
+borrar, y la norma limita la publicidad de las sanciones a los últimos dos años.
+
+---
+
+## ⚠️ Limitaciones
+
+- **Lo que se mide es lo que muestra el buscador**, que hoy expone menos de la mitad del registro
+  publicado en BA Data. No sabemos qué criterio usa para incluir o excluir matrículas.
+- **El endpoint cambió de semántica** entre 2024 y 2026 (ver arriba); las comparaciones entre esos
+  cortes son orientativas.
+- **El corte 2024-03 tiene fecha estimada**: se reconstruyó a partir de la distribución de altas y
+  no tiene panel de matrículas, así que no permite calcular flujos.
+- **El panel está generalizado** (ver [Privacidad](#-privacidad-y-datos)): los flujos de
+  consorcios topean en "3 o más" y algunas transiciones de filas con atributos suprimidos no se
+  cuentan.
+- Los datos dependen de un endpoint no documentado: un cambio en el buscador puede romper la captura
+  de un mes.
+
+Si encontrás un error, abrí un issue.
 
 ---
 
@@ -244,18 +303,22 @@ administradores-consorcios-caba/
 ├── generar_graficos_evolutivo.py # Gráficos de tendencia desde el evolutivo
 ├── datos_abiertos.py            # Descarga y reconcilia el CSV oficial de BA Data
 ├── validar_snapshot.py          # Control de calidad del snapshot antes de commitear
+├── cumplimiento_art7.py         # Qué datos del art. 7 de la Ley 941 publica el buscador
 ├── migrar_panel_hmac.py         # Migración única de los paneles al seudónimo con HMAC
 ├── generalizar_paneles_publicados.py # Migración única: generaliza los paneles ya publicados
 ├── notebooks/
 │   └── analisis_administradores.ipynb
 ├── data/
 │   ├── agregados/               # Foto actual (sin PII, versionada)
+│   ├── README.md                # Diccionario de datos
 │   ├── snapshots/YYYY-MM/       # Cortes mensuales fechados
 │   └── evolutivo/               # Series de tiempo consolidadas
 ├── docs/img/                    # Gráficos generados por el notebook
 ├── tests/                       # Tests unitarios (pytest)
 ├── .github/workflows/ci.yml     # CI: ruff + pytest
 ├── requirements.txt
+├── PRIVACY.md                   # Qué se publica, qué no y cómo pedir una corrección
+├── CITATION.cff
 ├── LICENSE
 └── README.md
 ```
@@ -268,7 +331,7 @@ El flujo (`administradores_scraper.py`):
 ```python
 csrf_token = get_csrf_token(url)              # 1. token CSRF del <meta> del HTML
 data       = build_post_data(csrf_token)      # 2. payload de búsqueda
-headers    = build_headers()                  # 3. headers que emulan un navegador
+headers    = build_headers()                  # 3. headers del pedido AJAX
 json_data  = fetch_administradores_data(...)  # 4. POST al endpoint
 df         = process_data_to_dataframe(...)   # 5. JSON -> DataFrame (pd.json_normalize)
 save_to_csv(df)                               # 6. export a CSV UTF-8
@@ -276,6 +339,9 @@ save_to_csv(df)                               # 6. export a CSV UTF-8
 
 Cada fila del endpoint es un par *(administrador, consorcio)*, por lo que una matrícula aparece
 repetida; `generar_agregados.py` deduplica por `MATRICULAID`.
+
+El scraper se identifica con un `User-Agent` propio que enlaza a este repo, y hace un GET y un POST
+por corrida, una vez por mes (con hasta 3 reintentos espaciados si el servicio falla).
 
 ---
 
@@ -293,21 +359,25 @@ Dependencias de desarrollo en `requirements-dev.txt`.
 
 ## 🔒 Privacidad y datos
 
+Resumen; el detalle está en [PRIVACY.md](PRIVACY.md).
+
 - La fuente es un **portal público** del GCBA; aun así, el dataset crudo compila datos personales
   (nombre, CUIT, domicilio) de miles de personas.
 - Por respeto a la privacidad (y a la Ley 25.326 de Protección de Datos Personales), **este repo no
   publica el dataset crudo**: está excluido por `.gitignore` y purgado del historial de git.
-- Solo se versionan **agregados estadísticos anonimizados** (`data/agregados/`), de los que es imposible
-  reconstruir individuos.
+- Se versionan **agregados estadísticos** (`data/agregados/`, `data/snapshots/`) y un **panel
+  seudonimizado y generalizado** (`matriculas.csv`) en el que cada combinación de atributos la
+  comparten al menos 5 matrículas.
+- No se infieren atributos personales. Hasta diciembre de 2026 el análisis estimaba el género a
+  partir del prefijo del CUIT; se quitó.
 - Campos de contacto (teléfono, email) y documento **no son expuestos por el endpoint público**, por lo
   que no forman parte del análisis. El CSV oficial de BA Data sí trae nombre y correo: se usan solo la
   matrícula y la fecha de inscripción, y el archivo nunca se versiona.
-- El panel de matrículas usa un **HMAC con clave secreta** (secret `PANEL_HMAC_KEY` del repo). Hasta
-  octubre de 2026 era un SHA-256 sin clave, reversible por fuerza bruta porque las matrículas son
-  números chicos y secuenciales; los paneles se migraron con `migrar_panel_hmac.py`, pero los hashes
-  viejos siguen en el historial de git.
+- Versiones anteriores de los paneles (con hash sin clave, año de alta y consorcios exactos) siguen
+  en el historial de git. PRIVACY.md explica qué contienen y por qué no se reescribió el historial.
 
 **Uso educativo y de análisis de datos públicos.** No hacer scraping masivo que afecte el servicio del GCBA.
+Para pedir una corrección o señalar un problema de privacidad, ver [PRIVACY.md](PRIVACY.md).
 
 ---
 
