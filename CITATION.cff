@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "Si usás este repo o sus datos, citalo así."
+title: "Administradores de consorcios de CABA: scraper y análisis del padrón"
+type: software
+authors:
+  - family-names: Alaniz
+    given-names: Pablo
+repository-code: "https://github.com/PabloAlaniz/administradores-consorcios-caba"
+license: MIT
+keywords:
+  - administradores de consorcios
+  - Ciudad de Buenos Aires
+  - Ley 941
+  - datos abiertos

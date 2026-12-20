@@ -15,7 +15,7 @@
 ## Flujos del mes (vs 2026-10)
 
 - Altas al padrón: **0** · Bajas: **11**
-- Matrículas que se activaron: **0** · que dejaron de estar activas: **132**
+- Matrículas que se activaron: **0** · que dejaron de estar activas: **131**
 - Sancionados nuevos: **0**
 - Administradores que ganaron consorcios: **0** · que perdieron: **0** (neto: +0)
 
@@ -27,6 +27,12 @@
 
 - El registro publicado en BA Data (corte 2026-02-25) lista **8505** administradores activos; **4688** (55%) no aparecen en el buscador.
 - Ver `cobertura_por_tramo.csv` y `cobertura_por_anio_alta.csv` del snapshot.
+
+## Datos que exige el art. 7 de la Ley 941
+
+Fuente normativa: Ley 941 de la Ciudad de Buenos Aires, art. 7, según la reforma aprobada por la Legislatura en diciembre de 2026 (expediente 2266-D-2026).
+
+- Este corte no registró las columnas del endpoint: el seguimiento empieza con el próximo snapshot.
 
 ---
 _Generado automáticamente por `generar_evolutivo.py` a partir de datos agregados y anonimizados._

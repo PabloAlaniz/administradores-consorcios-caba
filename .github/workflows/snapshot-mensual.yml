@@ -94,6 +94,30 @@ jobs:
           git commit -m "data: snapshot mensual ${{ steps.snap.outputs.snapshot }}"
           git push
 
+      - name: Abrir issue si cambiaron los campos del buscador
+        if: steps.snap.outputs.skip != 'true'
+        # Que un problema al abrir el issue no dispare el aviso de "snapshot fallido".
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # validar_snapshot.py marca con ⚠ los cambios que no bloquean la
+          # publicación (p. ej. campos nuevos que agregue el GCBA por la reforma
+          # del art. 7 de la Ley 941). El snapshot ya se commiteó; esto es
+          # solo para revisarlo a mano.
+          if grep -q '^⚠' validacion.txt; then
+            {
+              echo "El snapshot ${{ steps.snap.outputs.snapshot }} se publicó, pero el endpoint del buscador cambió respecto del corte anterior:"
+              echo
+              echo '```'
+              grep '^⚠' validacion.txt
+              echo '```'
+              echo
+              echo "Revisar si hace falta actualizar \`cumplimiento_art7.py\` o el pipeline."
+            } > issue.md
+            gh issue create --title "Cambios en los campos del buscador (${{ steps.snap.outputs.snapshot }})" --body-file issue.md
+          fi
+
       - name: Abrir issue si el snapshot falló
         if: failure()
         env:

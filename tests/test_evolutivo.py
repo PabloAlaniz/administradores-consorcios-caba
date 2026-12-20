@@ -50,6 +50,9 @@ class TestEscribirSnapshot:
         assert meta['snapshot'] == '2026-07'
         assert meta['total_administradores'] == len(df) == 3
         assert meta['total_consorcios'] == 7
+        # Se registran los nombres de columna del endpoint, no sus valores.
+        assert 'ESTADOMATRICULADESC' in meta['campos_endpoint']
+        assert '20-11111111-1' not in json.dumps(meta)
 
     def test_rechaza_formato_invalido(self, df_crudo, tmp_path):
         df = df_crudo.drop_duplicates('MATRICULAID')
@@ -97,8 +100,47 @@ class TestPanelMatriculas:
         assert list(panel1['matricula_hash']) == list(panel2['matricula_hash'])
         assert panel1['matricula_hash'].nunique() == 3
         assert set(panel1.columns) == {
-            'matricula_hash', 'estado', 'cantidad_consorcios', 'tiene_sanciones', 'anio_alta'}
-        assert list(panel1['anio_alta']) == [2018, 2020, 2003]
+            'matricula_hash', 'estado', 'cantidad_consorcios', 'tiene_sanciones'}
+
+    def test_panel_no_publica_combinaciones_unicas(self, df_crudo):
+        # Con 3 matrículas todas distintas, ninguna combinación llega a k=5:
+        # se publican los seudónimos (para altas y bajas), sin atributos.
+        df = df_crudo.drop_duplicates('MATRICULAID')
+        panel = generar_agregados.panel_matriculas(df, 'clave')
+        assert panel[['estado', 'cantidad_consorcios', 'tiene_sanciones']].isna().all().all()
+        assert generar_agregados.tamanio_minimo_de_clase(panel) is None
+
+
+class TestGeneralizarPanel:
+
+    @staticmethod
+    def _panel(filas):
+        return pd.DataFrame(filas, columns=['matricula_hash', 'estado', 'cantidad_consorcios',
+                                            'tiene_sanciones', 'anio_alta'])
+
+    def test_descarta_anio_alta_y_topea_consorcios(self):
+        panel = self._panel([(f'h{i}', 'ACTIVA', 3 + i % 2, 'No', 2000 + i) for i in range(6)])
+        out = generar_agregados.generalizar_panel(panel, k=5, tope=3)
+        assert 'anio_alta' not in out.columns
+        assert set(out['cantidad_consorcios']) == {3}
+
+    def test_suprime_combinaciones_chicas(self):
+        comunes = [(f'c{i}', 'SIN ACTUALIZAR', 0, 'No', 2010) for i in range(5)]
+        activas = [(f'a{i}', 'ACTIVA', 1, 'No', 2010) for i in range(5)]
+        rara = [('r', 'ACTIVA', 2, 'Sí', 2010)]
+        out = generar_agregados.generalizar_panel(self._panel(comunes + activas + rara), k=5)
+        fila = out.set_index('matricula_hash').loc['r']
+        assert pd.isna(fila['cantidad_consorcios']) and pd.isna(fila['tiene_sanciones'])
+        # Sola con su estado, también se suprime el estado; la fila se conserva.
+        assert pd.isna(fila['estado'])
+        assert len(out) == 11
+        assert generar_agregados.tamanio_minimo_de_clase(out) == 5
+
+    def test_es_idempotente(self):
+        filas = [(f'h{i}', 'ACTIVA', i % 4, 'No', 2010) for i in range(20)]
+        una = generar_agregados.generalizar_panel(self._panel(filas), k=5)
+        dos = generar_agregados.generalizar_panel(una, k=5)
+        pd.testing.assert_frame_equal(una, dos)
 
     def test_hash_depende_de_la_clave(self, df_crudo):
         df = df_crudo.drop_duplicates('MATRICULAID')
@@ -180,14 +222,20 @@ class TestIndicesConcentracion:
 class TestEvolutivo:
 
     @pytest.fixture
-    def snapshots_dir(self, df_crudo, tmp_path):
+    def snapshots_dir(self, df_crudo, tmp_path, monkeypatch):
         """Dos snapshots con movimientos conocidos entre cortes.
 
         2026-07: matrículas 1 (ACTIVA, 2 consorcios), 2 (SIN ACTUALIZAR,
         sancionada), 3 (ACTIVA, 5 consorcios).
         2026-08: la 1 se desactiva, pierde un consorcio y suma una sanción;
         la 2 se da de baja; la 3 sigue igual; entra la 4 (alta, ACTIVA).
+
+        Con tres matrículas ninguna combinación alcanza el k-anonimato real,
+        así que acá se desactiva la generalización para poder verificar los
+        flujos (se testea aparte en TestGeneralizarPanel).
         """
+        monkeypatch.setattr(generar_agregados, 'K_MINIMO', 1)
+        monkeypatch.setattr(generar_agregados, 'TOPE_CONSORCIOS', 100)
         snapshots_dir = tmp_path / 'snapshots'
         _crear_snapshot(df_crudo, snapshots_dir, '2026-07')
 
