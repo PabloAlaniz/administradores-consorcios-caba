@@ -15,6 +15,7 @@ import sys
 
 import pandas as pd
 
+import cumplimiento_art7
 from generar_agregados import K_MINIMO, tamanio_minimo_de_clase
 from generar_evolutivo import SNAPSHOTS_DIR, listar_snapshots
 
@@ -66,11 +67,38 @@ def validar(snapshot, snapshots_dir=SNAPSHOTS_DIR, variacion_maxima=VARIACION_MA
     return problemas
 
 
+def avisos(snapshot, snapshots_dir=SNAPSHOTS_DIR):
+    """Cambios que no impiden publicar el snapshot pero conviene revisar.
+
+    Hoy: columnas que aparecieron o desaparecieron en el endpoint respecto del
+    corte anterior que las registró. La reforma del art. 7 de la Ley 941
+    obliga a publicar datos nuevos, así que es esperable que el buscador
+    cambie; el pipeline sigue, pero el workflow abre un issue para revisarlo.
+    """
+    actuales = _metadata(snapshots_dir, snapshot).get('campos_endpoint')
+    anteriores = [s for s in listar_snapshots(snapshots_dir) if s < snapshot]
+    previos = None
+    for previo in reversed(anteriores):
+        previos = _metadata(snapshots_dir, previo).get('campos_endpoint')
+        if previos is not None:
+            break
+    nuevos, quitados = cumplimiento_art7.cambios_de_campos(previos, actuales)
+    mensajes = []
+    if nuevos:
+        mensajes.append(f"el endpoint devuelve campos nuevos: {', '.join(nuevos)}")
+    if quitados:
+        mensajes.append(f"el endpoint dejó de devolver: {', '.join(quitados)}")
+    return mensajes
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('snapshot', help='snapshot a validar (YYYY-MM)')
     args = parser.parse_args(argv)
     problemas = validar(args.snapshot)
+    if not problemas:
+        for aviso in avisos(args.snapshot):
+            print(f'⚠ {aviso}')
     for problema in problemas:
         print(f'✗ {problema}')
     if problemas:

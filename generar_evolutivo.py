@@ -13,6 +13,8 @@ Lee todos los cortes guardados en `data/snapshots/YYYY-MM/` (generados con
 - `flujos.csv`: altas, bajas y transiciones de estado entre cortes
   consecutivos, calculadas a partir del panel pseudonimizado
   (`matriculas.csv`) de cada snapshot.
+- `cumplimiento_art7.csv`: por snapshot, si el buscador publica cada dato
+  que exige el art. 7 de la Ley 941 (ver `cumplimiento_art7.py`).
 - `reporte_YYYY-MM.md`: reporte narrado del último corte, con las
   variaciones contra el mes anterior.
 
@@ -24,6 +26,8 @@ import os
 import re
 
 import pandas as pd
+
+import cumplimiento_art7
 
 SNAPSHOTS_DIR = os.path.join('data', 'snapshots')
 OUTPUT_DIR = os.path.join('data', 'evolutivo')
@@ -260,6 +264,21 @@ def construir_flujos(snapshots, snapshots_dir=SNAPSHOTS_DIR):
     return pd.DataFrame(filas) if filas else None
 
 
+def campos_endpoint(snapshots_dir, snapshot):
+    """Columnas del endpoint registradas en el corte, o None si no se registraron."""
+    return _leer_metadata(os.path.join(snapshots_dir, snapshot)).get('campos_endpoint')
+
+
+def construir_cumplimiento(snapshots, snapshots_dir=SNAPSHOTS_DIR):
+    """Estado de cada requisito del art. 7 por snapshot, en formato largo."""
+    partes = []
+    for snapshot in snapshots:
+        tabla = cumplimiento_art7.evaluar(campos_endpoint(snapshots_dir, snapshot))
+        tabla.insert(0, 'snapshot', snapshot)
+        partes.append(tabla[['snapshot', 'requisito', 'estado', 'campos']])
+    return pd.concat(partes, ignore_index=True)
+
+
 def _fmt_delta(actual, anterior, sufijo='', vs='corte anterior'):
     if actual is None or anterior is None or pd.isna(actual) or pd.isna(anterior):
         return ''
@@ -302,7 +321,35 @@ def _seccion_cobertura(actual):
     ]
 
 
-def generar_reporte(resumen, flujos, output_dir, nota=None):
+def _seccion_art7(cumplimiento, snapshot, campos_actuales=None, campos_previos=None):
+    """Qué datos de los que exige el art. 7 de la Ley 941 publica el buscador."""
+    if cumplimiento is None:
+        return []
+    tabla = cumplimiento[cumplimiento['snapshot'] == snapshot]
+    if tabla.empty:
+        return []
+    lineas = ['', '## Datos que exige el art. 7 de la Ley 941', '',
+              f'Fuente normativa: {cumplimiento_art7.FUENTE_NORMA}.', '']
+    if (tabla['estado'] == cumplimiento_art7.SIN_REGISTRO).all():
+        return lineas + ['- Este corte no registró las columnas del endpoint: el seguimiento '
+                         'empieza con el próximo snapshot.']
+    descripciones = {clave: desc for clave, desc, _ in cumplimiento_art7.REQUISITOS}
+    lineas += ['| Dato | En el buscador | Campos |', '|---|---|---|']
+    for _, fila in tabla.iterrows():
+        campos = f"`{fila['campos']}`" if fila['campos'] else '—'
+        lineas.append(f"| {descripciones[fila['requisito']]} | {fila['estado']} | {campos} |")
+    lineas += ['', '_Indica si el endpoint trae un campo para cada dato, no si el dato está '
+               'completo o actualizado._']
+    nuevos, quitados = cumplimiento_art7.cambios_de_campos(campos_previos, campos_actuales)
+    if nuevos:
+        lineas.append(f"- Campos nuevos en el endpoint: {', '.join(f'`{c}`' for c in nuevos)}")
+    if quitados:
+        lineas.append(f"- Campos que dejó de devolver el endpoint: {', '.join(f'`{c}`' for c in quitados)}")
+    return lineas
+
+
+def generar_reporte(resumen, flujos, output_dir, nota=None, cumplimiento=None,
+                    campos_actuales=None, campos_previos=None):
     """Escribe reporte_<ultimo-snapshot>.md con el diff narrado del último corte.
 
     Si el snapshot tiene una nota metodológica en su metadata.json (p. ej. un
@@ -348,6 +395,7 @@ def generar_reporte(resumen, flujos, output_dir, nota=None):
 
     lineas += _seccion_frescura(actual, anterior)
     lineas += _seccion_cobertura(actual)
+    lineas += _seccion_art7(cumplimiento, actual['snapshot'], campos_actuales, campos_previos)
 
     if nota:
         lineas += ['', '## Nota metodológica', '', f'> {nota}']
@@ -381,13 +429,19 @@ def main(snapshots_dir=SNAPSHOTS_DIR, output_dir=OUTPUT_DIR):
     if flujos is not None:
         tablas['flujos'] = flujos
 
+    cumplimiento = construir_cumplimiento(snapshots, snapshots_dir)
+    tablas['cumplimiento_art7'] = cumplimiento
+
     for nombre, tabla in tablas.items():
         path = os.path.join(output_dir, f'{nombre}.csv')
         tabla.to_csv(path, index=False, encoding='utf-8')
         print(f'  ✓ {path} ({len(tabla)} filas)')
 
     nota = _leer_metadata(os.path.join(snapshots_dir, snapshots[-1])).get('nota')
-    reporte = generar_reporte(resumen, flujos, output_dir, nota=nota)
+    previos = campos_endpoint(snapshots_dir, snapshots[-2]) if len(snapshots) > 1 else None
+    reporte = generar_reporte(resumen, flujos, output_dir, nota=nota, cumplimiento=cumplimiento,
+                              campos_actuales=campos_endpoint(snapshots_dir, snapshots[-1]),
+                              campos_previos=previos)
     print(f'  ✓ {reporte}')
 
     if len(snapshots) < 2:

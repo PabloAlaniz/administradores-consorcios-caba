@@ -50,6 +50,9 @@ class TestEscribirSnapshot:
         assert meta['snapshot'] == '2026-07'
         assert meta['total_administradores'] == len(df) == 3
         assert meta['total_consorcios'] == 7
+        # Se registran los nombres de columna del endpoint, no sus valores.
+        assert 'ESTADOMATRICULADESC' in meta['campos_endpoint']
+        assert '20-11111111-1' not in json.dumps(meta)
 
     def test_rechaza_formato_invalido(self, df_crudo, tmp_path):
         df = df_crudo.drop_duplicates('MATRICULAID')

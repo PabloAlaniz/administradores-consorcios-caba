@@ -368,6 +368,9 @@ def escribir_snapshot(agregados, df, snapshot, snapshots_dir=SNAPSHOTS_DIR, clav
         'matricula_maxima': int(df['MATRICULAID'].max()),
         'ultima_actualizacion_padron': ultima_actualizacion(df),
         'fuente': 'buscador-admin-consorcio.buenosaires.gob.ar',
+        # Solo los nombres de columna del endpoint (no sus valores): permiten
+        # seguir qué datos publica el buscador (ver cumplimiento_art7.py).
+        'campos_endpoint': sorted(str(c) for c in df.columns),
         **(metadata_extra or {}),
     }
     meta_path = os.path.join(snapshot_dir, 'metadata.json')
